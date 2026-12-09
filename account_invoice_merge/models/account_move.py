@@ -191,9 +191,7 @@ class AccountMove(models.Model):
 
         invoices_info = {}
         merged_invoice_ids = []
-        qty_prec = self.env["decimal.precision"].precision_get(
-            "Product Unit of Measure"
-        )
+        qty_prec = self.env["decimal.precision"].precision_get("Product Unit")
         for invoice_data, old_ids in new_invoices.values():
             # skip merges with only one invoice
             if len(old_ids) < 2:
