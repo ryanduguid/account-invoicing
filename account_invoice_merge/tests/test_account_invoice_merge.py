@@ -234,6 +234,20 @@ class TestAccountInvoiceMerge(AccountTestInvoicingCommon):
         self.assertFalse(invoices_info)
         self.assertEqual(self.invoice1.state, "draft")
 
+    def test_invoice_merge_keeps_quantity_at_product_unit_precision(self):
+        precision = self.env["decimal.precision"].search(
+            [("name", "=", "Product Unit")]
+        )
+        precision.digits = 4
+        self.invoice1.invoice_line_ids.quantity = 1.0
+        self.invoice2.invoice_line_ids.quantity = -0.999
+
+        drafts = self.invoice1 | self.invoice2
+        merged = drafts.do_merge(remove_empty_invoice_lines=True)
+        invoice = self.inv_model.browse(next(iter(merged)))
+        self.assertEqual(len(invoice.invoice_line_ids), 1)
+        self.assertAlmostEqual(invoice.invoice_line_ids.quantity, 0.001)
+
     def test_invoice_merge_keep_empty_lines(self):
         self.invoice1.invoice_line_ids.quantity = 1.0
         self.invoice2.invoice_line_ids.quantity = -1.0
