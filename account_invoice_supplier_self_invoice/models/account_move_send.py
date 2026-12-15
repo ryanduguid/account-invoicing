@@ -11,7 +11,7 @@ class AccountMoveSend(models.AbstractModel):
     def _get_move_constraints(self, move):
         constraints = super()._get_move_constraints(move)
         if move.is_purchase_document(include_receipts=False) and (
-            move.self_invoice_number
+            (move.state == "posted" and move.self_invoice_number)
             or (
                 move.state == "draft"
                 and move.set_self_invoice

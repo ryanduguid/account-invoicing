@@ -196,6 +196,54 @@ class TestSelfInvoice(common.TransactionCase):
         self.partner.self_invoice = False
         self._check_sendable(move)
 
+    def test_reset_bill_needs_current_approval_despite_its_number(self):
+        move = self._prepare_sendable_self_invoice()
+        move.action_post()
+        move.button_draft()
+        self.assertTrue(move.self_invoice_number)
+        self.partner.self_invoice = False
+        with self.assertRaises(UserError):
+            self._check_sendable(move)
+
+    def test_issued_bill_template_and_changed_reference(self):
+        move = self._prepare_sendable_self_invoice()
+        move.action_post()
+        self.assertEqual(
+            move._get_mail_template(),
+            self.env.ref(
+                "account_invoice_supplier_self_invoice.email_template_self_invoice"
+            ),
+        )
+        self.assertFalse(move.is_self_invoice_number_different)
+        move.ref = "Supplier reference"
+        self.assertTrue(move.is_self_invoice_number_different)
+
+    def test_sequence_setup_and_reuse(self):
+        self.assertFalse(self.partner._set_self_invoice())
+        move = self._prepare_sendable_self_invoice()
+        self.partner.self_invoice_partner_prefix = "  au  "
+        self.partner.action_set_self_invoice()
+        bill = self.partner.self_invoice_sequence_id
+        credit = self.partner.self_invoice_refund_sequence_id
+        self.assertEqual(bill.prefix, "MC/AU/INV/%(range_year)s/")
+        self.assertEqual(credit.prefix, "MC/AU/RINV/%(range_year)s/")
+        self.partner.action_set_self_invoice()
+        self.assertEqual(self.partner._set_self_invoice(), bill)
+        self.assertEqual(self.partner.self_invoice_refund_sequence_id, credit)
+        move.action_post()
+        self.assertTrue(move.self_invoice_number.startswith("MC/AU/INV/"))
+
+    def test_sequence_requires_company_prefix(self):
+        self.env.company.self_invoice_prefix = False
+        with self.assertRaises(UserError):
+            self.partner._self_invoice_sequence_prefix()
+
+    def test_custom_footer_survives_recomputation(self):
+        self.partner.self_invoice = True
+        self.partner.self_invoice_report_footer = "Custom footer"
+        self.partner._compute_self_invoice_report_footer()
+        self.assertEqual(self.partner.self_invoice_report_footer, "Custom footer")
+
     def test_send_regular_vendor_bill_still_blocked(self):
         self.assertFalse(self.invoice.set_self_invoice)
         with self.assertRaises(UserError):
