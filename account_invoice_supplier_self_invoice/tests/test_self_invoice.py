@@ -2,6 +2,7 @@
 # Copyright 2022 - Moduon
 # License AGPL-3.0 or later (https://www.gnuorg/licenses/agpl.html).
 
+from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, common
 
@@ -167,6 +168,32 @@ class TestSelfInvoice(common.TransactionCase):
         move = self._prepare_sendable_self_invoice()
         move.action_post()
         self.assertTrue(move.self_invoice_number)
+        self._check_sendable(move)
+
+    def test_deferred_bill_keeps_reference_until_posted(self):
+        move = self._prepare_sendable_self_invoice()
+        future = move.copy()
+        later = fields.Date.add(fields.Date.context_today(move), days=7)
+        future.write({"invoice_date": later, "date": later, "ref": "Pending"})
+        self.assertTrue(future.set_self_invoice)
+        posted = (move | future)._post(soft=True)
+        self.assertEqual(posted, move)
+        self.assertTrue(move.self_invoice_number)
+        self.assertEqual(future.state, "draft")
+        self.assertFalse(future.self_invoice_number)
+        self.assertEqual(future.ref, "Pending")
+
+    def test_revoked_approval_blocks_draft_even_with_flag_set(self):
+        move = self._prepare_sendable_self_invoice()
+        self.partner.self_invoice = False
+        move.set_self_invoice = True
+        with self.assertRaises(UserError):
+            self._check_sendable(move)
+
+    def test_numbered_bill_remains_sendable_after_revocation(self):
+        move = self._prepare_sendable_self_invoice()
+        move.action_post()
+        self.partner.self_invoice = False
         self._check_sendable(move)
 
     def test_send_regular_vendor_bill_still_blocked(self):

@@ -42,15 +42,19 @@ class AccountMove(models.Model):
                 continue
             move.is_self_invoice_number_different = move.ref != move.self_invoice_number
 
-    @api.depends("partner_id", "move_type")
+    def _self_invoice_partner(self):
+        self.ensure_one()
+        return self.with_company(
+            self.company_id or self.env.company
+        ).partner_id.commercial_partner_id
+
+    @api.depends("partner_id", "move_type", "company_id")
     def _compute_can_self_invoice(self):
         """Inherit default for self-invoice from partner."""
         for move in self:
             move.can_self_invoice = (
                 move.is_purchase_document(include_receipts=False)
-                and move.with_company(
-                    move.company_id or self.env.company,
-                ).partner_id.commercial_partner_id.self_invoice
+                and move._self_invoice_partner().self_invoice
             )
 
     @api.depends("can_self_invoice")
@@ -68,10 +72,9 @@ class AccountMove(models.Model):
             and not inv.invoice_date
         ).invoice_date = fields.Date.today()
         res = super()._post(soft=soft)
-        for invoice in self:
-            partner = invoice.with_company(
-                invoice.company_id or self.env.company,
-            ).partner_id.commercial_partner_id
+        # Soft posting leaves future bills in draft and out of the result.
+        for invoice in res:
+            partner = invoice._self_invoice_partner()
             if (
                 partner.self_invoice
                 and invoice.is_purchase_document(include_receipts=False)
